@@ -1,0 +1,68 @@
+name: CI & Container Delivery
+
+on:
+  push:
+    branches: [main, change1-pr]
+  pull_request:
+
+jobs:
+  test-and-docker-smoke:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run unit & integration tests
+        run: pytest -v
+
+      - name: Build Docker image
+        run: docker build -t northwind-job-broker:${{ github.sha }} .
+
+      - name: Container smoke & restart persistence test
+        run: |
+          docker volume create test_broker_data
+          docker run -d --name broker-smoke \
+            -p 5000:5000 \
+            -v test_broker_data:/data \
+            northwind-job-broker:${{ github.sha }}
+
+          # Wait for Gunicorn startup
+          for i in {1..10}; do
+            if curl -sf http://localhost:5000/healthz; then break; fi
+            sleep 1
+          done
+
+          # Verify OpenAPI Swagger UI is reachable
+          curl -sf http://localhost:5000/swagger-ui > /dev/null
+
+          # Submit a job, restart container, and confirm state persists
+          curl -sf -X POST http://localhost:5000/jobs \
+            -H "Content-Type: application/json" \
+            -d '{"client_key":"ci-smoke-1","team":"devops","gpus":1,"estimated_minutes":15}' > /dev/null
+
+          docker restart broker-smoke
+          sleep 2
+
+          JOBS_COUNT=$(curl -sf http://localhost:5000/jobs | python -c "import sys, json; print(len(json.load(sys.stdin)))")
+          if [ "$JOBS_COUNT" != "1" ]; then
+            echo "Expected 1 persisted job after restart, got $JOBS_COUNT"
+            exit 1
+          fi
+
+      - name: Cleanup container & volume
+        if: always()
+        run: |
+          docker rm -f broker-smoke || true
+          docker volume rm test_broker_data || true

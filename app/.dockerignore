@@ -1,0 +1,11 @@
+keysight_venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.sqlite
+instance/
+.git/
+.github/
+.pytest_cache/
