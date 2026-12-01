@@ -1,0 +1,6 @@
+flask
+flask-smorest
+marshmallow
+flask_sqlalchemy
+gunicorn
+pytest

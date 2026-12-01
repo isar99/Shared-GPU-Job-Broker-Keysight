@@ -1,0 +1,24 @@
+services:
+  job-broker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: northwind-job-broker
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_URL: sqlite:////data/broker.db
+      BROKER_POLICY: isolated
+      IDLE_TIMEOUT_MINUTES: "5"
+    volumes:
+      - broker_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/healthz')"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  broker_data:
+  
